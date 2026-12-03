@@ -1,0 +1,187 @@
+@page "/"
+@implements IDisposable
+@inject FinanceStore Store
+@inject HomeState State
+@inject IJSRuntime JS
+
+<PageTitle>Minhas Finanças</PageTitle>
+
+<div class="month-nav">
+    <button class="btn month-btn" @onclick="() => MudarMes(-1)" title="Mês anterior">‹</button>
+    <div class="month-title">@Fmt.Mes(State.Mes)</div>
+    <button class="btn month-btn" @onclick="() => MudarMes(1)" title="Próximo mês">›</button>
+</div>
+
+<div class="totals">
+    <button class="total total-ganhos @(State.Filtro == "ganhos" ? "active" : "")" @onclick='() => SetFiltro("ganhos")'>
+        <span class="total-label">Ganhos</span>
+        <span class="total-value">@Fmt.Dinheiro(totalGanhos)</span>
+    </button>
+    <button class="total total-gastos @(State.Filtro == "gastos" ? "active" : "")" @onclick='() => SetFiltro("gastos")'>
+        <span class="total-label">Gastos</span>
+        <span class="total-value">@Fmt.Dinheiro(totalGastos)</span>
+    </button>
+    <button class="total total-sobra @(Sobra < 0 ? "negativa" : "") @(State.Filtro == "todos" ? "active" : "")" @onclick='() => SetFiltro("todos")'>
+        <span class="total-label">Sobra</span>
+        <span class="total-value">@Fmt.Dinheiro(Sobra)</span>
+    </button>
+</div>
+
+@if (itens.Count == 0)
+{
+    <div class="empty">
+        <p>Nada lançado em @Fmt.Mes(State.Mes).</p>
+        <div class="row center">
+            <a href="novo/gasto" class="btn btn-primary">+ Gasto</a>
+            <a href="novo/ganho" class="btn">+ Ganho</a>
+        </div>
+        @if (Store.Count == 0)
+        {
+            <p class="muted small">Já tem a planilha? Importe em <a href="config" class="link">⚙ Configurações</a>.</p>
+        }
+    </div>
+}
+else
+{
+    var tipoCat = State.Filtro == "ganhos" ? TipoLancamento.Ganho : TipoLancamento.Gasto;
+    var porCategoria = itens.Where(x => x.Tipo == tipoCat)
+        .GroupBy(x => x.Categoria).Select(g => (Cat: g.Key, Total: g.Sum(x => x.Valor)))
+        .OrderByDescending(x => x.Total).ToList();
+    var max = porCategoria.Count > 0 ? porCategoria.Max(x => x.Total) : 0;
+
+    @if (porCategoria.Count > 0)
+    {
+        <section class="panel cats">
+            <div class="cats-head">
+                <button class="cats-toggle" @onclick="() => State.CategoriasAbertas = !State.CategoriasAbertas">
+                    <span class="caret">@(State.CategoriasAbertas ? "▾" : "▸")</span>
+                    @(tipoCat == TipoLancamento.Ganho ? "Ganhos" : "Gastos") por categoria
+                </button>
+                @if (State.Categoria != "")
+                {
+                    <button class="chip active small-chip" @onclick="() => SetCategoria(State.Categoria)">@State.Categoria ✕</button>
+                }
+            </div>
+            @if (State.CategoriasAbertas)
+            {
+            <ul class="cat-list">
+                @foreach (var (cat, total) in porCategoria)
+                {
+                    var c = cat;
+                    <li>
+                        <button class="cat-item @(State.Categoria == c ? "selected" : "")" @onclick="() => SetCategoria(c)">
+                            <span class="cat-name">@c</span>
+                            <span class="cat-value">@Fmt.Dinheiro(total)</span>
+                            <span class="cat-bar @(tipoCat == TipoLancamento.Ganho ? "ganho" : "")" style="width:@Pct(total, max)%"></span>
+                        </button>
+                    </li>
+                }
+            </ul>
+            }
+        </section>
+    }
+
+    var lista = Filtrados().ToList();
+    <p class="muted small">@lista.Count lançamento(s)@(State.Categoria != "" ? $" em {State.Categoria}" : "") · @Fmt.DinheiroSinal(lista.Sum(x => x.ValorComSinal))</p>
+
+    <div data-home-list>
+        @foreach (var dia in lista.GroupBy(x => x.Data).OrderByDescending(g => g.Key))
+        {
+            <div class="day-head">
+                <span>@Fmt.Dia(dia.Key)</span>
+                <span>@Fmt.DinheiroSinal(dia.Sum(x => x.ValorComSinal))</span>
+            </div>
+            <ul class="entries">
+                @foreach (var l in dia.OrderByDescending(x => x.CriadoEm))
+                {
+                    <li>
+                        <a class="entry" href="lancamento/@l.Id">
+                            <span class="entry-info">
+                                <span class="entry-desc">@(l.Descricao == "" ? "(sem descrição)" : l.Descricao)</span>
+                                <span class="muted small">@l.Categoria</span>
+                            </span>
+                            <span class="entry-value @(l.Tipo == TipoLancamento.Ganho ? "ganho" : "gasto")">@Fmt.DinheiroSinal(l.ValorComSinal)</span>
+                        </a>
+                    </li>
+                }
+            </ul>
+        }
+    </div>
+}
+
+@code {
+    private List<Lancamento> itens = [];
+    private decimal totalGanhos, totalGastos;
+    private decimal Sobra => totalGanhos - totalGastos;
+
+    protected override void OnInitialized()
+    {
+        Carregar();
+        State.Reset += OnReset;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            await JS.InvokeVoidAsync("minhasFinancas.trackHomeScroll");
+            await JS.InvokeVoidAsync(State.ScrollToTop ? "minhasFinancas.resetHomeScroll" : "minhasFinancas.restoreHomeScroll");
+            State.ScrollToTop = false;
+        }
+        catch (JSException) { }   // script não carregado: só não restaura a rolagem
+    }
+
+    private void Carregar()
+    {
+        itens = Store.GetMes(State.Mes.Year, State.Mes.Month);
+        totalGanhos = itens.Where(x => x.Tipo == TipoLancamento.Ganho).Sum(x => x.Valor);
+        totalGastos = itens.Where(x => x.Tipo == TipoLancamento.Gasto).Sum(x => x.Valor);
+    }
+
+    private async Task MudarMes(int delta)
+    {
+        State.Mes = State.Mes.AddMonths(delta);
+        State.Categoria = "";
+        Carregar();
+        try { await JS.InvokeVoidAsync("minhasFinancas.resetHomeScroll"); } catch (JSException) { }
+    }
+
+    private void SetFiltro(string f)
+    {
+        if (State.Filtro != f) State.Categoria = "";
+        State.Filtro = f;
+    }
+
+    private void SetCategoria(string c) => State.Categoria = State.Categoria == c ? "" : c;
+
+    // Tocou em "Minhas Finanças" com a tela inicial aberta: volta pro mês atual e pro topo.
+    private void OnReset() => _ = InvokeAsync(async () =>
+    {
+        Carregar();
+        StateHasChanged();
+        try { await JS.InvokeVoidAsync("minhasFinancas.resetHomeScroll"); } catch (JSException) { }
+        State.ScrollToTop = false;
+    });
+
+    public void Dispose() => State.Reset -= OnReset;
+
+    private IEnumerable<Lancamento> Filtrados()
+    {
+        IEnumerable<Lancamento> q = itens;
+        var tipoCat = State.Filtro == "ganhos" ? TipoLancamento.Ganho : TipoLancamento.Gasto;
+        q = State.Filtro switch
+        {
+            "gastos" => q.Where(x => x.Tipo == TipoLancamento.Gasto),
+            "ganhos" => q.Where(x => x.Tipo == TipoLancamento.Ganho),
+            _ => q
+        };
+        // A categoria escolhida vale para o tipo mostrado no resumo.
+        if (State.Categoria != "")
+            q = q.Where(x => x.Tipo == tipoCat && x.Categoria == State.Categoria);
+        return q;
+    }
+
+    private static string Pct(decimal v, decimal max) =>
+        (max == 0 ? 0 : Math.Round(v * 100 / max, 1)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+}

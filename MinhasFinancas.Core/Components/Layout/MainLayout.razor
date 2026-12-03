@@ -1,0 +1,14 @@
+@inherits LayoutComponentBase
+@inject HomeState State
+
+<header class="topbar">
+    <a href="" class="brand" @onclick="State.Clear">💰 Minhas Finanças</a>
+    <div class="row">
+        <a href="config" class="btn" title="Configurações, backup e importar planilha">⚙</a>
+        <a href="novo" class="btn btn-primary">+ Adicionar</a>
+    </div>
+</header>
+
+<main class="content">
+    @Body
+</main>

@@ -1,0 +1,184 @@
+@page "/novo"
+@page "/novo/{TipoParam}"
+@page "/lancamento/{Id:guid}"
+@inject FinanceStore Store
+@inject HomeState State
+@inject NavigationManager Nav
+
+@if (item is null)
+{
+    <p>Lançamento não encontrado. <a href="">Voltar</a></p>
+    return;
+}
+
+<PageTitle>@(novo ? "Novo lançamento" : "Editar lançamento")</PageTitle>
+
+<a href="" class="back">← Voltar</a>
+<h1>@(novo ? "Novo lançamento" : "Editar lançamento")</h1>
+
+<div class="tipo-toggle">
+    <button class="tipo gasto @(item.Tipo == TipoLancamento.Gasto ? "active" : "")" @onclick="() => SetTipo(TipoLancamento.Gasto)">− Gasto</button>
+    <button class="tipo ganho @(item.Tipo == TipoLancamento.Ganho ? "active" : "")" @onclick="() => SetTipo(TipoLancamento.Ganho)">+ Ganho</button>
+</div>
+
+<section class="panel form">
+    <div class="field">
+        <label>Valor</label>
+        <MoneyInput @bind-Value="valor" @bind-Value:after="MarkDirty" Class="money-big" AutoFocus="novo" />
+    </div>
+
+    <div class="field">
+        <label>O que</label>
+        <SuggestInput Value="@item.Descricao" ValueChanged="OnDescricao" Suggestions="descricoes"
+                      Placeholder="@(item.Tipo == TipoLancamento.Gasto ? "Ex.: Ifood, Uber, Mercadinho" : "Ex.: Salário, Pix")" />
+    </div>
+
+    <div class="field">
+        <label>Categoria</label>
+        <SuggestInput Value="@item.Categoria" ValueChanged="OnCategoria" Suggestions="categorias"
+                      Placeholder="@(item.Tipo == TipoLancamento.Gasto ? "Ex.: Comida, Transporte" : "Ex.: Salário, Divisão")" />
+    </div>
+
+    <div class="field">
+        <label>Data</label>
+        <DateInput @bind-Value="data" @bind-Value:after="MarkDirty" />
+    </div>
+</section>
+
+@if (erro is not null)
+{
+    <p class="alert">@erro</p>
+}
+@if (salvoMsg is not null)
+{
+    <p class="ok">@salvoMsg</p>
+}
+
+<div class="savebar @(dirty ? "show" : "")">
+    @if (!novo)
+    {
+        <button class="btn btn-danger-ghost" @onclick="Excluir">@(confirmDelete ? "Confirmar exclusão" : "Excluir")</button>
+    }
+    <span class="grow"></span>
+    @if (novo)
+    {
+        <button class="btn" @onclick="() => Salvar(outro: true)">Salvar + outro</button>
+    }
+    <button class="btn btn-primary" @onclick="() => Salvar(outro: false)">Salvar</button>
+</div>
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+    [Parameter] public string? TipoParam { get; set; }
+
+    private Lancamento? item;
+    private bool novo;
+    private decimal? valor;
+    private DateOnly? data;
+    private bool dirty, confirmDelete;
+    private bool categoriaManual;   // a pessoa mexeu na categoria: não preenche mais sozinho
+    private string? erro, salvoMsg;
+    private List<string> descricoes = [], categorias = [];
+
+    protected override void OnParametersSet()
+    {
+        if (Id is Guid id)
+        {
+            item = Store.Get(id);
+            novo = false;
+            categoriaManual = true;
+        }
+        else
+        {
+            item = NovoItem(TipoParam?.Equals("ganho", StringComparison.OrdinalIgnoreCase) == true
+                ? TipoLancamento.Ganho : TipoLancamento.Gasto);
+            novo = true;
+        }
+        if (item is null) return;
+        valor = novo ? null : item.Valor;
+        data = item.Data;
+        CarregarSugestoes();
+    }
+
+    private Lancamento NovoItem(TipoLancamento tipo)
+    {
+        // Lançando num mês que não é o atual (ex.: completando o mês passado): começa no 1º dia dele.
+        var hoje = DateOnly.FromDateTime(DateTime.Today);
+        var dia = State.Mes.Year == hoje.Year && State.Mes.Month == hoje.Month ? hoje : State.Mes;
+        categoriaManual = false;
+        return new Lancamento { Tipo = tipo, Data = dia };
+    }
+
+    private void CarregarSugestoes()
+    {
+        descricoes = Store.Descricoes(item!.Tipo);
+        categorias = Store.Categorias(item.Tipo);
+    }
+
+    private void SetTipo(TipoLancamento t)
+    {
+        if (item!.Tipo == t) return;
+        item.Tipo = t;
+        CarregarSugestoes();
+        if (!categoriaManual) PreencherCategoria();
+        MarkDirty();
+    }
+
+    private void OnDescricao(string v)
+    {
+        item!.Descricao = v;
+        if (!categoriaManual) PreencherCategoria();
+        MarkDirty();
+    }
+
+    private void OnCategoria(string v)
+    {
+        item!.Categoria = v;
+        categoriaManual = !string.IsNullOrWhiteSpace(v);
+        MarkDirty();
+    }
+
+    /// <summary>Usa a categoria da última vez que essa descrição foi lançada (Uber → Transporte).</summary>
+    private void PreencherCategoria()
+    {
+        if (string.IsNullOrWhiteSpace(item!.Descricao)) return;
+        if (Store.CategoriaDe(item.Tipo, item.Descricao) is string c) item.Categoria = c;
+    }
+
+    private void MarkDirty() { dirty = true; erro = null; salvoMsg = null; confirmDelete = false; }
+
+    private void Salvar(bool outro)
+    {
+        if (valor is not decimal v || v <= 0) { erro = "Preencha o valor."; return; }
+        if (string.IsNullOrWhiteSpace(item!.Descricao)) { erro = "Preencha o \"O que\"."; return; }
+        if (data is not DateOnly d) { erro = "Preencha a data (DD/MM/AAAA)."; return; }
+
+        item.Valor = v;
+        item.Data = d;
+        item.Descricao = item.Descricao.Trim();
+        item.Categoria = string.IsNullOrWhiteSpace(item.Categoria) ? "Outros" : item.Categoria.Trim();
+        Store.Save(item);
+        State.IrPara(d);
+
+        if (outro)
+        {
+            // Mantém o tipo e a data (lançando vários do mesmo dia), limpa o resto.
+            salvoMsg = $"Salvo: {item.Descricao} {Fmt.Dinheiro(v)}";
+            var tipo = item.Tipo;
+            item = new Lancamento { Tipo = tipo, Data = d };
+            valor = null;
+            categoriaManual = false;
+            dirty = false;
+            CarregarSugestoes();
+            return;
+        }
+        Nav.NavigateTo("");
+    }
+
+    private void Excluir()
+    {
+        if (!confirmDelete) { confirmDelete = true; return; }
+        Store.Delete(item!.Id);
+        Nav.NavigateTo("");
+    }
+}

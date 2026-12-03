@@ -1,0 +1,193 @@
+@page "/config"
+@inject IFileExchange Files
+@inject FinanceStore Store
+
+<a href="" class="back">← Voltar</a>
+<h1>Configurações</h1>
+
+<section class="panel">
+    <h2>Importar planilha</h2>
+    <p class="muted small">
+        Lê a planilha de gastos (.xlsx, uma aba por mês): <strong>Gastos</strong> nas colunas B a E
+        (Data, O que, Categoria, Valor) e <strong>Ganhos</strong> nas colunas G a J, a partir da linha 5.
+        No Google Sheets: Arquivo → Fazer download → Microsoft Excel (.xlsx).
+    </p>
+
+    @if (planilhaMsg is not null)
+    {
+        <p class="@(planilhaErro ? "alert" : "ok")">@planilhaMsg</p>
+    }
+
+    <div class="row">
+        <button class="btn btn-primary" @onclick="PickPlanilha" disabled="@busy">Escolher planilha</button>
+    </div>
+
+    @if (planilha is not null)
+    {
+        var meses = planilha.Itens.GroupBy(x => new DateOnly(x.Data.Year, x.Data.Month, 1)).OrderBy(g => g.Key).ToList();
+        <div class="confirm">
+            <p>
+                Encontrei <strong>@planilha.Gastos gasto(s)</strong> e <strong>@planilha.Ganhos ganho(s)</strong>
+                em @planilha.Abas.Count aba(s) (@string.Join(", ", planilha.Abas)).
+            </p>
+            <ul class="import-months small">
+                @foreach (var m in meses)
+                {
+                    <li>
+                        <span>@Fmt.Mes(m.Key)</span>
+                        <span class="muted">@m.Count() lanç. · ganhos @Fmt.Dinheiro(m.Where(x => x.Tipo == TipoLancamento.Ganho).Sum(x => x.Valor)) · gastos @Fmt.Dinheiro(m.Where(x => x.Tipo == TipoLancamento.Gasto).Sum(x => x.Valor))</span>
+                    </li>
+                }
+            </ul>
+            @if (planilha.LinhasIgnoradas > 0)
+            {
+                <p class="muted small">@planilha.LinhasIgnoradas linha(s) sem data ou sem valor foram ignoradas (anotações, fórmulas soltas).</p>
+            }
+            @if (Store.Count == 0)
+            {
+                <div class="row">
+                    <button class="btn btn-primary" @onclick="ImportarAdicionar">Importar</button>
+                    <button class="btn" @onclick="() => planilha = null">Cancelar</button>
+                </div>
+            }
+            else
+            {
+                <p class="small">
+                    <strong>Adicionar o que falta</strong> importa só os lançamentos que ainda não estão no app
+                    (mesmo tipo, data, descrição, categoria e valor). <strong>Substituir</strong> apaga os
+                    @Store.Count lançamento(s) atuais e fica só com a planilha (os atuais ficam numa cópia de segurança dentro do app).
+                </p>
+                <div class="row">
+                    <button class="btn btn-primary" @onclick="ImportarAdicionar">Adicionar o que falta</button>
+                    <button class="btn" @onclick="ImportarSubstituir">Substituir</button>
+                    <button class="btn" @onclick="() => planilha = null">Cancelar</button>
+                </div>
+            }
+        </div>
+    }
+</section>
+
+<section class="panel">
+    <h2>Backup</h2>
+    <p class="muted small">
+        Os dados ficam só neste celular. Exporte de vez em quando e salve no Drive
+        (ou onde preferir) pra não perder nada se trocar ou perder o aparelho.
+    </p>
+
+    @if (backupMsg is not null)
+    {
+        <p class="@(backupError ? "alert" : "ok")">@backupMsg</p>
+    }
+
+    <div class="row">
+        <button class="btn btn-primary" @onclick="Export" disabled="@busy">Exportar (@Store.Count lançamentos)</button>
+        <button class="btn" @onclick="PickImport" disabled="@busy">Importar backup</button>
+    </div>
+
+    @if (pendingImport is not null)
+    {
+        <div class="confirm">
+            <p>
+                O arquivo tem <strong>@pendingImport.Count lançamento(s)</strong>.
+                Importar vai <strong>substituir</strong> os @Store.Count lançamento(s) atuais.
+                (Os atuais ficam guardados numa cópia de segurança dentro do app.)
+            </p>
+            <div class="row">
+                <button class="btn btn-primary" @onclick="ConfirmImport">Substituir</button>
+                <button class="btn" @onclick="() => pendingImport = null">Cancelar</button>
+            </div>
+        </div>
+    }
+</section>
+
+@code {
+    private bool busy;
+
+    private PlanilhaLida? planilha;
+    private string? planilhaMsg;
+    private bool planilhaErro;
+
+    private string? backupMsg;
+    private bool backupError;
+    private List<Lancamento>? pendingImport;
+
+    // ---------- Planilha ----------
+
+    private async Task PickPlanilha()
+    {
+        planilha = null;
+        planilhaMsg = null;
+        busy = true;
+        try
+        {
+            var arq = await Files.PickFileAsync("Escolha a planilha (.xlsx)");
+            if (arq is null) return;   // cancelou
+            using var ms = new MemoryStream(arq.Conteudo);
+            var lida = PlanilhaImporter.Ler(ms);
+            if (lida.Itens.Count == 0)
+                throw new InvalidOperationException("Não achei nenhum lançamento nessa planilha. Confira se as abas seguem o modelo (Gastos em B–E, Ganhos em G–J, a partir da linha 5).");
+            planilha = lida;
+        }
+        catch (Exception ex) { planilhaMsg = ex.Message; planilhaErro = true; }
+        finally { busy = false; }
+    }
+
+    private void ImportarAdicionar()
+    {
+        if (planilha is null) return;
+        var add = Store.AddMissing(planilha.Itens);
+        var iguais = planilha.Itens.Count - add;
+        planilhaMsg = $"{add} lançamento(s) importado(s)." + (iguais > 0 ? $" {iguais} já estava(m) no app." : "");
+        planilhaErro = false;
+        planilha = null;
+    }
+
+    private void ImportarSubstituir()
+    {
+        if (planilha is null) return;
+        Store.ReplaceAll(planilha.Itens);
+        planilhaMsg = $"{planilha.Itens.Count} lançamento(s) importado(s). Os anteriores foram substituídos.";
+        planilhaErro = false;
+        planilha = null;
+    }
+
+    // ---------- Backup ----------
+
+    private async Task Export()
+    {
+        await RunBackup(async () =>
+        {
+            var name = $"minhasfinancas-backup-{DateTime.Now:yyyy-MM-dd}.json";
+            await Files.ShareTextFileAsync(name, Store.ExportJson());
+        });
+    }
+
+    private async Task PickImport()
+    {
+        pendingImport = null;
+        await RunBackup(async () =>
+        {
+            var arq = await Files.PickFileAsync("Escolha o backup (.json)");
+            if (arq is null) return;   // cancelou
+            pendingImport = FinanceStore.ParseBackup(System.Text.Encoding.UTF8.GetString(arq.Conteudo));
+        });
+    }
+
+    private void ConfirmImport()
+    {
+        if (pendingImport is null) return;
+        Store.ReplaceAll(pendingImport);
+        backupMsg = $"{pendingImport.Count} lançamento(s) importado(s).";
+        backupError = false;
+        pendingImport = null;
+    }
+
+    private async Task RunBackup(Func<Task> action)
+    {
+        backupMsg = null;
+        busy = true;
+        try { await action(); }
+        catch (Exception ex) { backupMsg = ex.Message; backupError = true; }
+        finally { busy = false; }
+    }
+}
