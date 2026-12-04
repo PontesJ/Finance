@@ -1,6 +1,8 @@
 @page "/config"
 @inject IFileExchange Files
 @inject FinanceStore Store
+@inject AjustesStore Ajustes
+@inject IPlataforma Plataforma
 
 <a href="" class="back">← Voltar</a>
 <h1>Configurações</h1>
@@ -100,8 +102,40 @@
     }
 </section>
 
+<section class="panel">
+    <h2>Aparência</h2>
+    <div class="field-label">Tema</div>
+    <div class="seg">
+        @foreach (var (id, nome) in Tema.Modos)
+        {
+            var modo = id;
+            <button type="button" class="seg-btn @(aj.Tema == modo ? "active" : "")" @onclick="() => SetTema(modo)">@nome</button>
+        }
+    </div>
+    <div class="field-label">Cor de destaque</div>
+    <div class="swatches">
+        @foreach (var c in Cores.Todas)
+        {
+            var cor = c;
+            <button type="button" class="swatch @(aj.Cor == cor.Id ? "active" : "")" title="@cor.Nome"
+                    style="--sw:@(Escuro ? cor.Escuro : cor.Claro)" @onclick="() => SetCor(cor.Id)">
+                @if (aj.Cor == cor.Id) { <span>✓</span> }
+            </button>
+        }
+    </div>
+    <p class="muted small">"Sistema" acompanha o modo claro/escuro do Android.</p>
+</section>
+
 @code {
     private bool busy;
+
+    private Ajustes aj = new();
+    private bool Escuro => Tema.Escuro(aj, Plataforma.SistemaEscuro);
+
+    protected override void OnInitialized() => aj = Ajustes.Atual;
+
+    private void SetTema(string t) { Ajustes.Alterar(a => a.Tema = t); aj = Ajustes.Atual; }
+    private void SetCor(string c) { Ajustes.Alterar(a => a.Cor = c); aj = Ajustes.Atual; }
 
     private PlanilhaLida? planilha;
     private string? planilhaMsg;

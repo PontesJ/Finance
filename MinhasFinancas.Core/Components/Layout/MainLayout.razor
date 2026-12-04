@@ -1,10 +1,14 @@
 @inherits LayoutComponentBase
+@implements IDisposable
 @inject HomeState State
+@inject AjustesStore Ajustes
+@inject IPlataforma Plataforma
+@inject IJSRuntime JS
 
 <header class="topbar">
     <a href="" class="brand" @onclick="State.Clear">💰 Minhas Finanças</a>
     <div class="row">
-        <a href="config" class="btn" title="Configurações, backup e importar planilha">⚙</a>
+        <a href="config" class="btn" title="Configurações, aparência, backup e importar planilha">⚙</a>
         <a href="novo" class="btn btn-primary">+ Adicionar</a>
     </div>
 </header>
@@ -12,3 +16,25 @@
 <main class="content">
     @Body
 </main>
+
+@code {
+    protected override void OnInitialized()
+    {
+        Ajustes.Alterado += AplicarTema;
+        Plataforma.SistemaTemaMudou += AplicarTema;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await Tema.AplicarAsync(JS, Plataforma, Ajustes.Atual);
+    }
+
+    private void AplicarTema() => _ = InvokeAsync(() => Tema.AplicarAsync(JS, Plataforma, Ajustes.Atual));
+
+    public void Dispose()
+    {
+        Ajustes.Alterado -= AplicarTema;
+        Plataforma.SistemaTemaMudou -= AplicarTema;
+    }
+}

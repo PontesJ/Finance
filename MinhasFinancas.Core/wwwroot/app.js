@@ -4,6 +4,13 @@ window.minhasFinancas = window.minhasFinancas || (function () {
     let installed = false;
 
     return {
+        // Tema: <html data-theme="escuro|claro" data-accent="roxo|azul|..."> (as cores estão no app.css).
+        aplicarTema: function (tema, cor) {
+            const el = document.documentElement;
+            el.setAttribute('data-theme', tema);
+            el.setAttribute('data-accent', cor);
+        },
+
         trackHomeScroll: function () {
             if (installed) return;
             installed = true;

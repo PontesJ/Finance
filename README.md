@@ -21,6 +21,8 @@ os dados ficam num arquivo JSON no próprio celular.
 - **Navegação por mês** (‹ ›). Tocar em "Minhas Finanças" volta pro mês atual.
 - **Importar a planilha** (.xlsx): lê todas as abas de uma vez. Pode **adicionar só o que falta**
   (dá pra importar de novo depois de atualizar a planilha sem duplicar nada) ou **substituir tudo**.
+- **Aparência:** tema Sistema, Claro ou Escuro ("Sistema" acompanha o Android) e cor de destaque,
+  em ⚙ Configurações. A barra de status do Android acompanha o tema.
 - **Backup:** exporta tudo para um `.json` (pelo "Compartilhar" do Android, ex.: Google Drive)
   e importa de volta.
 
@@ -46,14 +48,15 @@ MinhasFinancas.Core/       Razor Class Library: telas, modelo e armazenamento
   Models/Lancamento.cs           Lancamento (gasto/ganho) e formatação em R$ / datas
   Data/FinanceStore.cs           Leitura/gravação do lancamentos.json, sugestões, exportar/importar
   Data/PlanilhaImporter.cs       Leitura do .xlsx (direto do XML, sem biblioteca externa)
-  Services/                      Estado da tela inicial, interface de troca de arquivos
-  Components/Pages/              Home (mês), Editar (novo/editar), Config (planilha e backup)
+  Data/Ajustes.cs                Tema e cor de destaque (ajustes.json, só deste celular)
+  Services/                      Estado da tela inicial, tema, interfaces com o celular
+  Components/Pages/              Home (mês), Editar (novo/editar), Config (planilha, aparência e backup)
   Components/Ui/                 MoneyInput, DateInput, SuggestInput, Picker
-  wwwroot/app.css                Tema escuro, layout mobile
+  wwwroot/app.css                Temas claro/escuro e cores de destaque, layout mobile
   wwwroot/app.js                 Lembra a rolagem da tela inicial
 MinhasFinancas.Mobile/     App MAUI (Android): hospeda as telas num BlazorWebView
   MauiProgram.cs                 Registro dos serviços
-  Services/                      Compartilhar/escolher arquivo
+  Services/                      Compartilhar/escolher arquivo, tema nativo (fundo e barra de status)
   Platforms/Android/             Activity, Application, Manifest
 ```
 
