@@ -1,11 +1,14 @@
-@* Campo de valor em reais. Aceita "12,50", "12.50", "1.234,56" ou "1234,56".
-   Abre o teclado numérico do celular. *@
+@* Campo de valor em reais, estilo caixa eletrônico: a vírgula fica fixa e os dígitos entram pela direita.
+   200 → 2,00 · 1 → 0,01 · 30 → 0,30 · 4000 → 40,00. Apagar tira o último dígito.
+   A máscara roda no JavaScript (minhasFinancas.moneyMask) antes do Blazor ler o valor;
+   abre o teclado numérico do celular. *@
 @using System.Globalization
+@inject IJSRuntime JS
 
 <div class="money-input">
     <span class="money-prefix">R$</span>
-    <input class="input @(invalid ? "invalid" : "") @Class" inputmode="decimal" placeholder="0,00"
-           value="@text" @oninput="OnInput" @onblur="OnBlur" autofocus="@AutoFocus" />
+    <input @ref="inputRef" class="input @Class" inputmode="numeric" placeholder="0,00"
+           value="@text" @oninput="OnInput" autofocus="@AutoFocus" />
 </div>
 
 @code {
@@ -14,8 +17,8 @@
     [Parameter] public string? Class { get; set; }
     [Parameter] public bool AutoFocus { get; set; }
 
+    private ElementReference inputRef;
     private string text = "";
-    private bool invalid;
     private decimal? lastValue;
     private bool initialized;
 
@@ -25,27 +28,23 @@
         if (!initialized || Value != lastValue)
         {
             text = Format(Value);
-            invalid = false;
             lastValue = Value;
             initialized = true;
         }
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try { await JS.InvokeVoidAsync("minhasFinancas.moneyMask", inputRef); }
+        catch (JSException) { }   // sem o script, o campo ainda aceita "12,50" digitado
+    }
+
     private async Task OnInput(ChangeEventArgs e)
     {
+        // Aqui o texto já vem formatado pela máscara (ex.: "1.234,56").
         text = e.Value?.ToString() ?? "";
-        if (string.IsNullOrWhiteSpace(text)) { invalid = false; await SetValue(null); return; }
-        invalid = !TryParse(text, out var v);
-        await SetValue(invalid ? null : v);
-    }
-
-    private void OnBlur()
-    {
-        if (!invalid && Value is not null) text = Format(Value);
-    }
-
-    private async Task SetValue(decimal? v)
-    {
+        decimal? v = TryParse(text, out var d) ? d : null;
         lastValue = v;
         Value = v;
         await ValueChanged.InvokeAsync(v);
@@ -61,5 +60,6 @@
         return ok && v >= 0;
     }
 
-    private static string Format(decimal? v) => v?.ToString("0.00", Fmt.PtBr) ?? "";
+    // Mesmo formato da máscara: 1.234,56
+    private static string Format(decimal? v) => v?.ToString("#,##0.00", Fmt.PtBr) ?? "";
 }
